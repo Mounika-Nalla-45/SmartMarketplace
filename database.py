@@ -102,3 +102,32 @@ def get_events():
 def event_count():
     with connect() as con:
         return con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+
+def update_stock_range(product_ids, delta):
+    """Apply one stock delta to a selected ID range, preserving each old version."""
+    ids = [int(product_id) for product_id in product_ids]
+    if not ids:
+        return 0
+    with connect() as con:
+        placeholders = ",".join("?" for _ in ids)
+        rows = con.execute(
+            f"SELECT * FROM products WHERE id IN ({placeholders}) ORDER BY id", ids
+        ).fetchall()
+        if len(rows) != len(set(ids)):
+            raise ValueError("One or more selected products no longer exist")
+        if any(int(row["stock"]) + int(delta) < 0 for row in rows):
+            raise ValueError("Range adjustment would make stock negative")
+        for row in rows:
+            con.execute(
+                """INSERT INTO product_history
+                (product_id,title,description,category,price,stock,version)
+                VALUES(?,?,?,?,?,?,?)""",
+                (row["id"], row["title"], row["description"], row["category"],
+                 row["price"], row["stock"], row["version"]),
+            )
+            con.execute(
+                "UPDATE products SET stock=?, version=version+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (int(row["stock"]) + int(delta), row["id"]),
+            )
+    return len(rows)

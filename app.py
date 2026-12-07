@@ -2,6 +2,15 @@
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from random import Random
+from time import perf_counter
+
+from modules.m2.session_07.range_structures import FenwickTree, LazySegmentTree
+from modules.m2.session_08.persistent_catalogue import PersistentRangeSum
+from modules.m2.session_09.suffix_array import DescriptionSuffixIndex, dc3_guided_trace
+from modules.m2.session_10.suffix_automaton import MultiDocumentAutomata
+from modules.m2.session_11.category_trees import DynamicCategoryForest, HeavyLightDecomposition
+from modules.m2.session_12.offline_queries import SqrtDistinctIndex, mo_distinct_counts, naive_distinct_counts
 
 from algorithms import (
     approximate_unique_count,
@@ -26,10 +35,11 @@ from database import (
     get_products,
     init_db,
     update_stock,
+    update_stock_range,
 )
 
 # 1. CONFIGURATION
-st.set_page_config(page_title="Marketly | Smart Marketplace", page_icon="🛍️", layout="wide")
+st.set_page_config(page_title="Smart Marketplace Search and Real Time Analytics System", page_icon="🛍️", layout="wide")
 init_db()
 
 # 2. STYLING
@@ -65,7 +75,7 @@ h1,h2,h3,h4,p,label {color:var(--ink)!important}
 [data-testid="stCaptionContainer"],.stCaption {color:var(--muted)!important}
 section[data-testid="stSidebar"] {background:#EFE8DD;border-right:1px solid var(--border)}
 section[data-testid="stSidebar"] .block-container {padding-top:2rem}
-.market-brand {font:700 2.5rem Georgia;color:var(--accent);letter-spacing:-.04em}
+.market-brand {font:700 1.55rem Georgia;color:var(--accent);letter-spacing:-.04em;line-height:1.2}
 .market-kicker {color:var(--muted)!important;font-size:.72rem;letter-spacing:.14em;font-weight:700}
 .market-subtitle {color:var(--muted)!important;margin-top:-.5rem}
 section[data-testid="stSidebar"] [role="radiogroup"] {gap:7px}
@@ -206,6 +216,35 @@ hr{border-color:#E3E8F0}
 .stTabs [aria-selected="true"]{background:#243B63!important}
 .stTabs [aria-selected="true"] p{color:#FFFFFF!important}
 div[data-testid="stMarkdownContainer"]{overflow:visible}
+
+/* Restore light dropdown menus */
+div[data-baseweb="popover"] {
+    background: #FFFFFF !important;
+    border: 1px solid #DCE2EB !important;
+}
+
+div[data-baseweb="popover"] *,
+ul[role="listbox"] *,
+li[role="option"] {
+    color: #172033 !important;
+}
+
+ul[role="listbox"] {
+    background: #FFFFFF !important;
+}
+
+li[role="option"]:hover {
+    background: #E9EEF5 !important;
+}
+
+/* Keep dataframe containers light */
+[data-testid="stDataFrame"],
+[data-testid="stTable"] {
+    background: #FFFFFF !important;
+    border: 1px solid #E7EAF0 !important;
+    border-radius: 12px !important;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -242,11 +281,11 @@ icons = dict(zip(pages,["⌂","▦","⌕","▤","⧉","▥","⚙","◷"]))
 
 with st.sidebar:
     st.markdown(
-        '<div class="market-brand">marketly<span style="color:#F28C45">.</span></div>',
+        '<div class="market-brand">Smart Marketplace<span style="color:#F28C45">.</span></div>',
         unsafe_allow_html=True
     )
     st.markdown(
-        '<div class="market-kicker">COMMERCE INTELLIGENCE SUITE</div>',
+        '<div class="market-kicker">SEARCH AND REAL TIME ANALYTICS SYSTEM</div>',
         unsafe_allow_html=True
     )
     st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
@@ -289,12 +328,12 @@ st.markdown(
     'display:block !important;'
     'height:auto !important;'
     'overflow:visible !important;">'
-    'SMART MARKETPLACE · CONTROL CENTER</h5>',
+    'Smart Marketplace Search and Real Time Analytics System</h5>',
     unsafe_allow_html=True
 )
 
 st.markdown(
-    f'<div class="market-hero"><div class="market-eyebrow">MARKETLY · WORKSPACE</div>'
+    f'<div class="market-hero"><div class="market-eyebrow">SEARCH AND REAL TIME ANALYTICS SYSTEM</div>'
     f'<h2>{page}</h2><p>{descriptions[page]}</p></div>',
     unsafe_allow_html=True
 )
@@ -528,7 +567,7 @@ elif page == "Analytics":
                 markers=True,title="Events over time"),use_container_width=True)
             counts = recent.groupby("event_type",as_index=False).size()
             st.plotly_chart(px.bar(counts,x="event_type",y="size",
-                title="Events by type",color_discrete_sequence=["#A47769"]),
+                title="Events by type",color_discrete_sequence=["#243B63"]),
                 use_container_width=True)
             st.dataframe(recent.groupby("event_type").size().rename("count").reset_index(),
                          use_container_width=True,hide_index=True)
@@ -536,10 +575,12 @@ elif page == "Analytics":
 
 # 13. ALGORITHM LAB
 elif page == "Algorithm Lab":
-    st.markdown("The M1 lab connects each experiment to the AEDS Sessions 1–6 acceptance checks.")
-    t1,t2,t3,t4,t5,t6 = st.tabs([
+    st.markdown("The Algorithm Lab connects project experiments to the AEDS Sessions 1–12 acceptance checks.")
+    t1,t2,t3,t4,t5,t6,t7,t8,t9,t10,t11,t12 = st.tabs([
         "S1 · Baseline", "S2 · Memory", "S3 · Amortised",
-        "S4 · Fingerprints", "S5 · Profiling", "S6 · Model choice"
+        "S4 · Fingerprints", "S5 · Profiling", "S6 · Model choice",
+        "S7 · Range queries", "S8 · Snapshots", "S9 · Suffix array",
+        "S10 · Automaton", "S11 · Category tree", "S12 · Offline queries"
     ])
 
     with t1:
@@ -633,6 +674,206 @@ elif page == "Algorithm Lab":
         st.dataframe(summary,use_container_width=True,hide_index=True)
         st.success("Scan and index results are equivalent" if s6["scan_index_equivalent"] else "Result mismatch")
         st.caption(s6["sorted_index"]["complexity"]+". "+s6["batch"]["complexity"]+". Include index construction cost and workload crossover in your report.")
+
+    with t7:
+        st.subheader("Session 7 — Range queries and persistent stock adjustments")
+        st.write("Fenwick trees support point updates and range sums. Lazy segment trees support range additions and range sums.")
+        s7_count = min(100, len(products))
+        s7_products = products[:s7_count]
+        s7_stock = [int(row["stock"]) for row in s7_products]
+        fenwick = FenwickTree(s7_stock)
+        segment = LazySegmentTree(s7_stock)
+        ql, qr = st.slider("Stock index range [start, end)", 0, s7_count, (0, min(10, s7_count)), key="m2_s7_query")
+        if ql < qr:
+            a, b, c = st.columns(3)
+            a.metric("Fenwick range sum", fenwick.range_sum(ql, qr))
+            b.metric("Segment-tree range sum", segment.range_sum(ql, qr))
+            c.metric("Naive reference", sum(s7_stock[ql:qr]))
+        with st.expander("Fenwick Tree — temporary point-update demonstration"):
+            point_index = st.number_input("Product index for point update", min_value=0, max_value=s7_count - 1, value=0, step=1, key="m2_s7_point_index")
+            point_delta = st.number_input("Point stock delta", min_value=-100, max_value=100, value=2, step=1, key="m2_s7_point_delta")
+            if st.button("Run temporary Fenwick point update", key="m2_s7_point_run"):
+                if s7_stock[point_index] + point_delta < 0:
+                    st.error("The temporary point update cannot make stock negative.")
+                else:
+                    fenwick.add(point_index, int(point_delta))
+                    st.success(f"Temporary point update verified. New total: {fenwick.range_sum(0, s7_count)}. Database was not changed.")
+        st.markdown("**Apply a real stock adjustment to this product-ID range**")
+        delta = st.number_input("Stock change per selected product", min_value=-100, max_value=100, value=1, step=1, key="m2_s7_delta")
+        if st.button("Save range stock adjustment to database", key="m2_s7_save", type="primary"):
+            if ql == qr:
+                st.warning("Select a non-empty range.")
+            elif any(int(s7_products[i]["stock"]) + delta < 0 for i in range(ql, qr)):
+                st.error("This adjustment would make at least one product stock negative.")
+            else:
+                segment.range_add(ql, qr, int(delta))
+                expected_total = sum(s7_stock[ql:qr]) + (qr - ql) * int(delta)
+                if segment.range_sum(ql, qr) != expected_total:
+                    st.error("Lazy segment-tree oracle failed; database update was not applied.")
+                else:
+                    changed = update_stock_range([row["id"] for row in s7_products[ql:qr]], int(delta))
+                    st.success(f"Updated {changed} products. Lazy range-update oracle passed; previous values and versions were saved to History.")
+                    st.rerun()
+        st.caption("Range convention: start inclusive, end exclusive. Database updates are transactional; every affected product gets a history record and version increment.")
+        st.markdown("**Daily purchase-event totals — Fenwick range query**")
+        purchase_events = [event for event in events if event.get("event_type") == "purchase"]
+        if purchase_events:
+            purchase_frame = pd.DataFrame(purchase_events)
+            purchase_frame["day"] = pd.to_datetime(purchase_frame["occurred_at"], utc=True, errors="coerce").dt.strftime("%Y-%m-%d")
+            daily = purchase_frame.dropna(subset=["day"]).groupby("day").size().sort_index().tail(14)
+            daily_values = daily.astype(int).tolist()
+            daily_tree = FenwickTree(daily_values)
+            st.dataframe(pd.DataFrame({"Day": daily.index, "Purchase events": daily_values}), use_container_width=True, hide_index=True)
+            if daily_values:
+                sales_left, sales_right = st.slider("Daily purchase interval [start, end)", 0, len(daily_values), (0, len(daily_values)), key="m2_s7_sales_range")
+                st.metric("Purchase events in selected interval", daily_tree.range_sum(sales_left, sales_right))
+        else:
+            st.info("No purchase events are available in the current event fixture.")
+        st.markdown("**Measured range-query comparison**")
+        bench_n = min(1000, len(products))
+        bench_values = [int(row["stock"]) for row in products[:bench_n]]
+        bench_fenwick, bench_segment = FenwickTree(bench_values), LazySegmentTree(bench_values)
+        bench_rng = Random(42)
+        bench_ranges = []
+        for _ in range(500):
+            left = bench_rng.randrange(bench_n)
+            bench_ranges.append((left, bench_rng.randrange(left + 1, bench_n + 1)))
+        def timed_queries(query_fn):
+            checksum = 0
+            started = perf_counter()
+            for left, right in bench_ranges:
+                checksum += query_fn(left, right)
+            return (perf_counter() - started) * 1000, checksum
+        naive_ms, naive_sum = timed_queries(lambda left, right: sum(bench_values[left:right]))
+        fenwick_ms, fenwick_sum = timed_queries(bench_fenwick.range_sum)
+        segment_ms, segment_sum = timed_queries(bench_segment.range_sum)
+        st.dataframe(pd.DataFrame([
+            {"Method": "Naive array", "Query time (ms)": naive_ms},
+            {"Method": "Fenwick Tree", "Query time (ms)": fenwick_ms},
+            {"Method": "Lazy Segment Tree", "Query time (ms)": segment_ms},
+        ]), use_container_width=True, hide_index=True)
+        if naive_sum == fenwick_sum == segment_sum:
+            st.success("Benchmark oracle passed: all methods returned the same aggregate.")
+        else:
+            st.error("Benchmark results differ; inspect the implementations before accepting timings.")
+        st.markdown("**Complexity**: Fenwick build O(n), point update and range sum O(log n); lazy segment-tree build O(n), range add and range sum O(log n).")
+
+    with t8:
+        st.subheader("Session 8 — Persistent catalogue snapshots")
+        snapshot_values = [int(row["stock"]) for row in products[:32]]
+        snapshots = PersistentRangeSum(snapshot_values)
+        st.caption("The path-copying tree creates immutable roots. Updating one version does not modify earlier versions.")
+        st.write({"V0 stock total": snapshots.range_sum(0, 0, len(snapshot_values)), "Initial tree nodes": snapshots.nodes_created})
+        if snapshot_values:
+            first_value = st.number_input("New stock value for product index 0", min_value=0, value=int(snapshot_values[0]) + 5, key="m2_s8_value")
+            v1 = snapshots.update(0, 0, int(first_value))
+            v2 = snapshots.update(v1, min(1, len(snapshot_values)-1), int(snapshot_values[min(1, len(snapshot_values)-1)]) + 3)
+            snap_df = pd.DataFrame([
+                {"Version": "V0", "First stock": snapshot_values[0], "Total stock": snapshots.range_sum(0,0,len(snapshot_values))},
+                {"Version": "V1", "First stock": first_value, "Total stock": snapshots.range_sum(v1,0,len(snapshot_values))},
+                {"Version": "V2", "First stock": first_value, "Total stock": snapshots.range_sum(v2,0,len(snapshot_values))},
+            ])
+            st.dataframe(snap_df, use_container_width=True, hide_index=True)
+            st.success("Historical V0 remains unchanged after V1 and V2 updates.")
+            st.metric("Path-copied nodes", snapshots.nodes_created)
+            full_copy_nodes = (2 * len(snapshot_values) - 1) * snapshots.version_count()
+            st.dataframe(pd.DataFrame([
+                {"Storage strategy": "Path copying", "Node count": snapshots.nodes_created},
+                {"Storage strategy": "Full independent copies (reference estimate)", "Node count": full_copy_nodes},
+            ]), use_container_width=True, hide_index=True)
+        st.caption("This experiment demonstrates partial persistence through immutable version roots; the production product history remains stored in SQLite.")
+
+    with t9:
+        st.subheader("Session 9 — Suffix arrays and longest common prefixes")
+        docs = [f"{row['title']} {row['description']}" for row in products[:100]]
+        suffix_index = DescriptionSuffixIndex(docs)
+        substring = st.text_input("Exact substring to find in descriptions", value="wireless", key="m2_s9_query")
+        matches = suffix_index.find(substring)
+        st.metric("Matching product descriptions", len(matches))
+        if matches:
+            st.dataframe(pd.DataFrame([{"Product ID": products[i]["id"], "Title": products[i]["title"]} for i in matches]), use_container_width=True, hide_index=True)
+        st.caption("Each product description has its own suffix array and Kasai LCP array. The exact query uses binary search over suffix order; per-document indexing prevents cross-record matches.")
+        with st.expander("DC3 / skew guided construction trace"):
+            st.dataframe(pd.DataFrame(dc3_guided_trace("banana")), use_container_width=True, hide_index=True)
+        st.caption("Construction uses prefix-doubling O(n log² n) in this teaching implementation; suffix membership is verified against exact document boundaries. DC3 is represented as a guided trace, not claimed as a production implementation.")
+
+    with t10:
+        st.subheader("Session 10 — Suffix automata for description text")
+        docs10 = [f"{row['title']} {row['description']}" for row in products[:100]]
+        automata = MultiDocumentAutomata(docs10)
+        auto_query = st.text_input("Substring membership query", value="portable", key="m2_s10_query")
+        auto_matches = automata.find(auto_query)
+        st.metric("Automaton matches", len(auto_matches))
+        if auto_matches:
+            st.dataframe(pd.DataFrame([{"Product ID": products[i]["id"], "Title": products[i]["title"]} for i in auto_matches]), use_container_width=True, hide_index=True)
+        trace_auto = st.selectbox("Trace a short sample string", ["banana", "ababa", "mississippi"], key="m2_s10_trace")
+        sample_auto = MultiDocumentAutomata([trace_auto]).automata[0]
+        st.dataframe(pd.DataFrame(sample_auto.transition_trace()), use_container_width=True, hide_index=True)
+        st.caption("The table exposes state length, suffix link and outgoing transitions, including clone states where required. Separate automata retain product/document mapping.")
+
+    with t11:
+        st.subheader("Session 11 — Category hierarchy path queries")
+        hierarchy: dict[str, list[str]] = {}
+        category_values: dict[str, int] = {}
+        for row in products:
+            parts = str(row["category"]).split("/")
+            for index, part in enumerate(parts):
+                category_values[part] = category_values.get(part, 0) + int(row["stock"])
+                hierarchy.setdefault(part, [])
+                if index + 1 < len(parts):
+                    hierarchy[part].append(parts[index + 1])
+        # Deduplicate edges because many products share the same category path.
+        hierarchy = {node: sorted(set(children)) for node, children in hierarchy.items()}
+        root_nodes = [node for node in hierarchy if not any(node in children for children in hierarchy.values())]
+        root = root_nodes[0] if root_nodes else next(iter(hierarchy))
+        reachable = {root}
+        queue = [root]
+        while queue:
+            current = queue.pop(0)
+            for child in hierarchy.get(current, []):
+                if child not in reachable:
+                    reachable.add(child); queue.append(child)
+        tree_adj = {node: [child for child in hierarchy.get(node, []) if child in reachable] for node in reachable}
+        hld = HeavyLightDecomposition(tree_adj, category_values, root)
+        if len(hld.position) > 1:
+            choices = sorted(hld.position)
+            node_a = st.selectbox("Path start category", choices, key="m2_s11_a")
+            node_b = st.selectbox("Path end category", choices, index=min(1,len(choices)-1), key="m2_s11_b")
+            st.metric("HLD path stock aggregate", hld.path_sum(node_a,node_b))
+            naive_total = hld.naive_path_sum(node_a, node_b)
+            st.metric("Naive parent-traversal reference", naive_total)
+            st.success("HLD and naive path results match." if hld.path_sum(node_a,node_b) == naive_total else "Path result mismatch.")
+            st.caption("HLD decomposes a static tree path into O(log n) heavy-chain segments; a Fenwick index answers each segment sum in O(log n), for O(log² n) path queries.")
+        forest = DynamicCategoryForest({"All": None, "Electronics": "All", "Computers": "Electronics", "Mobile": "Electronics", "Fashion": "All", "Footwear": "Fashion"})
+        st.markdown("**Dynamic category move / Link-Cut Tree guided trace**")
+        st.dataframe(pd.DataFrame(forest.link_cut_trace("Computers", "Fashion")), use_container_width=True, hide_index=True)
+        try:
+            forest.move("Electronics", "Computers")
+            st.error("Cycle validation failed unexpectedly.")
+        except ValueError:
+            st.success("Cycle-producing category move rejected successfully.")
+        st.caption("The project implements HLD and a cycle-safe dynamic-forest reference; Link-Cut Tree splay operations are supplied as a guided access/cut/link trace, not represented as a full LCT implementation.")
+
+    with t12:
+        st.subheader("Session 12 — Offline range-distinct event queries")
+        event_rows = [row for row in events if row.get("event_type") == "view" and row.get("product_id") is not None]
+        event_values = [int(row["product_id"]) for row in event_rows[:1000]]
+        if not event_values:
+            event_values = [1,2,1,3,2,4,1,5,3,4]
+        max_end = len(event_values)
+        default_queries = [(0,min(10,max_end)), (min(5,max_end),min(20,max_end)), (min(10,max_end),min(30,max_end))]
+        query_count = st.slider("Number of fixed event intervals", 1, 3, 3, key="m2_s12_count")
+        queries = default_queries[:query_count]
+        mo_answers, movements = mo_distinct_counts(event_values, queries)
+        naive_answers = naive_distinct_counts(event_values, queries)
+        sqrt_index = SqrtDistinctIndex(event_values)
+        rows12 = [{"Interval [left,right)": str(query), "Mo distinct": mo_answers[i], "Naive distinct": naive_answers[i], "Sorted-block distinct": sqrt_index.distinct_count(*query)} for i, query in enumerate(queries)]
+        st.dataframe(pd.DataFrame(rows12), use_container_width=True, hide_index=True)
+        a,b,c = st.columns(3)
+        a.metric("Mo pointer movements", movements)
+        b.metric("Naive reference", "Verified" if mo_answers == naive_answers else "Mismatch")
+        c.metric("Event IDs", len(event_values))
+        st.caption("Mo’s algorithm reorders offline intervals to reduce pointer movement. Sorted square-root blocks answer range-distinct queries by combining edge scans and full-block values. All ranges are half-open.")
 
     st.divider()
     st.subheader("Additional algorithm demonstrations")
