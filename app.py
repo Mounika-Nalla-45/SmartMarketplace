@@ -11,6 +11,12 @@ from modules.m2.session_09.suffix_array import DescriptionSuffixIndex, dc3_guide
 from modules.m2.session_10.suffix_automaton import MultiDocumentAutomata
 from modules.m2.session_11.category_trees import DynamicCategoryForest, HeavyLightDecomposition
 from modules.m2.session_12.offline_queries import SqrtDistinctIndex, mo_distinct_counts, naive_distinct_counts
+from modules.m3.session_13.bloom_filters import BloomFilter, CountingBloomFilter, ScalableBloomFilter, CuckooFilterTrace, evaluate_bloom
+from modules.m3.session_14.hyperloglog import HyperLogLog, compare_hll
+from modules.m3.session_15.count_min_sketch import CountMinSketch, compare_cms
+from modules.m3.session_16.tdigest import TDigest, compare_tdigest
+from modules.m3.session_17.near_duplicates import MinHashLSH, evaluate_duplicate_methods, jaccard, shingles, simhash_candidates
+from modules.m3.session_18.heavy_hitters import compare_heavy_hitters
 
 from algorithms import (
     approximate_unique_count,
@@ -461,7 +467,7 @@ elif page == "Search":
     if st.button("Search products",type="primary"):
         matches = search_products(products,query,price,category,in_stock,mode,limit)
         if query.strip():
-            add_event(None,"search","demo_visitor")
+            add_event(None,"search","demo_visitor",query_text=query.strip())
         st.session_state["last_search"] = matches
         st.session_state["last_query"] = query
 
@@ -575,12 +581,14 @@ elif page == "Analytics":
 
 # 13. ALGORITHM LAB
 elif page == "Algorithm Lab":
-    st.markdown("The Algorithm Lab connects project experiments to the AEDS Sessions 1–12 acceptance checks.")
-    t1,t2,t3,t4,t5,t6,t7,t8,t9,t10,t11,t12 = st.tabs([
+    st.markdown("The Algorithm Lab connects project experiments to the AEDS Sessions 1–18 acceptance checks.")
+    t1,t2,t3,t4,t5,t6,t7,t8,t9,t10,t11,t12,t13,t14,t15,t16,t17,t18 = st.tabs([
         "S1 · Baseline", "S2 · Memory", "S3 · Amortised",
         "S4 · Fingerprints", "S5 · Profiling", "S6 · Model choice",
         "S7 · Range queries", "S8 · Snapshots", "S9 · Suffix array",
-        "S10 · Automaton", "S11 · Category tree", "S12 · Offline queries"
+        "S10 · Automaton", "S11 · Category tree", "S12 · Offline queries",
+        "S13 · Bloom filters", "S14 · HyperLogLog", "S15 · Count-Min",
+        "S16 · t-digest", "S17 · Near duplicates", "S18 · Heavy hitters"
     ])
 
     with t1:
@@ -874,6 +882,92 @@ elif page == "Algorithm Lab":
         b.metric("Naive reference", "Verified" if mo_answers == naive_answers else "Mismatch")
         c.metric("Event IDs", len(event_values))
         st.caption("Mo’s algorithm reorders offline intervals to reduce pointer movement. Sorted square-root blocks answer range-distinct queries by combining edge scans and full-block values. All ranges are half-open.")
+    with t13:
+        st.subheader("Session 13 — Bloom filters for catalogue membership")
+        ids = [str(p["id"]) for p in products]
+        absent = [f"NEW-{i}" for i in range(500)]
+        fpr = st.slider("Target false-positive probability", 0.001, 0.10, 0.01, key="m3_s13_fpr")
+        bloom_result = evaluate_bloom(ids, absent, capacity=max(1, len(ids)), fpr=fpr)
+        bf = bloom_result["filter"]
+        a,b,c,d = st.columns(4)
+        a.metric("Catalogue IDs", len(ids)); b.metric("False positives", bloom_result["false_positives"])
+        c.metric("Observed FPR", f'{bloom_result["observed_fpr"]:.3%}'); d.metric("Logical memory", f'{bloom_result["memory_bytes"]:,} bytes')
+        st.metric("False negatives", bloom_result["false_negatives"])
+        st.caption(f"Sizing: {bloom_result['bit_count']:,} bits, {bloom_result['hash_count']} hashes; estimated FPR at current load {bloom_result['expected_fpr_approx']:.3%}. A positive is only a candidate: always verify against SQLite.")
+        st.markdown("**Scalable and counting variants**")
+        scalable=ScalableBloomFilter(initial_capacity=50,false_positive_rate=fpr)
+        for item in ids: scalable.add(item)
+        cbf=CountingBloomFilter(max(1,len(ids)),fpr)
+        for item in ids[:100]: cbf.add(item)
+        before=cbf.might_contain(ids[0]) if ids else False
+        if ids: cbf.remove(ids[0])
+        st.write({"scalable_filter_layers":len(scalable.filters),"scalable_memory_bytes":scalable.memory_bytes,
+                  "counting_filter_before_delete":before,"after_delete":cbf.might_contain(ids[0]) if ids else None})
+        with st.expander("Cuckoo filter insertion / relocation / deletion guided trace"):
+            st.dataframe(pd.DataFrame(CuckooFilterTrace.example()),use_container_width=True,hide_index=True)
+        st.caption("Ordinary Bloom filters cannot safely delete an item. Counting Bloom supports deletion only when operations are tracked and counters do not overflow. Cuckoo filter is a guided trace, not a production implementation.")
+
+    with t14:
+        st.subheader("Session 14 — HyperLogLog unique visitor estimation")
+        visitors=[str(e.get("anonymous_user_id")) for e in events if e.get("anonymous_user_id")]
+        if not visitors: visitors=[f"visitor-{i%137}" for i in range(1000)]
+        hrows=compare_hll(visitors,precisions=(4,6,8,10),seeds=(1,2,3))
+        st.metric("Exact distinct visitors",len(set(visitors)))
+        st.dataframe(pd.DataFrame(hrows),use_container_width=True,hide_index=True)
+        st.caption("HyperLogLog stores one small register per hash bucket. Relative standard error is approximately 1.04/√m; displayed errors are empirical on this event sample. Compatible sketches merge by register-wise maximum.")
+
+    with t15:
+        st.subheader("Session 15 — Count-Min Sketch query frequency")
+        queries=[str(e.get("query_text")) for e in events if e.get("event_type")=="search" and e.get("query_text")]
+        if not queries: queries=["laptop","wireless mouse","laptop","keyboard","laptop","phone"]*100
+        epsilon=st.slider("Epsilon",0.01,0.20,0.05,key="m3_s15_eps")
+        delta=st.slider("Delta",0.001,0.20,0.01,key="m3_s15_delta")
+        exact_counts={q:queries.count(q) for q in sorted(set(queries))}
+        sketch=CountMinSketch(epsilon,delta)
+        for q in queries: sketch.update(q)
+        top_queries=sorted(exact_counts,key=exact_counts.get,reverse=True)[:10]
+        rows=[{"Query":q,"Exact count":exact_counts[q],"CMS estimate":sketch.estimate(q),"Overestimate":sketch.estimate(q)-exact_counts[q]} for q in top_queries]
+        st.write({"stream_updates":len(queries),"width":sketch.width,"depth":sketch.depth,"counters":sketch.memory_counters})
+        st.dataframe(pd.DataFrame(rows),use_container_width=True,hide_index=True)
+        st.caption("For nonnegative updates, CMS never underestimates; with width ceil(e/epsilon) and depth ceil(ln(1/delta)), the standard additive-error guarantee is probabilistic. A point-query sketch does not enumerate heavy hitters.")
+
+    with t16:
+        st.subheader("Session 16 — t-digest latency percentiles")
+        latency_values=[]
+        for i,e in enumerate(events):
+            # Reproducible synthetic latency fixture tied to event order; not measured server latency.
+            latency_values.append(float(12 + (i*17)%83 + (180 if i%97==0 else 0)))
+        if not latency_values: latency_values=[10,12,14,18,25,31,45,90,120,350]
+        trows=compare_tdigest(latency_values,compressions=(20,50,100))
+        st.caption("Latency values are a deterministic synthetic workload derived from event positions, not actual request timings.")
+        st.dataframe(pd.DataFrame(trows),use_container_width=True,hide_index=True)
+        st.caption("t-digest centroids compress a distribution and are useful for tail quantiles. Accuracy is empirical and depends on compression and merge/order behaviour; no universal strict error bound is claimed.")
+
+    with t17:
+        st.subheader("Session 17 — MinHash / LSH and SimHash duplicate candidates")
+        sample_docs=[f"{p['title']} {p['description']}" for p in products[:80]]
+        # Add deterministic edited variants so the fixture contains labelled near-duplicate pairs.
+        sample_docs += [sample_docs[0].replace("wireless","cordless",1) if sample_docs else "cordless mouse"]
+        labels=list(range(len(sample_docs)-1))+([0] if sample_docs else [])
+        dup=evaluate_duplicate_methods(sample_docs,labels,threshold=0.45)
+        a,b=st.columns(2); a.metric("LSH candidate pairs",dup["lsh_candidates"]["candidate_pairs"]); b.metric("Verified pairs",dup["verified_candidates"]["candidate_pairs"])
+        st.dataframe(pd.DataFrame([{"Stage":"LSH candidates",**dup["lsh_candidates"]},{"Stage":"Exact Jaccard verification",**dup["verified_candidates"]}]),use_container_width=True,hide_index=True)
+        sim=simhash_candidates(sample_docs,max_distance=8)
+        st.metric("SimHash pairs within Hamming threshold 8",len(sim))
+        st.caption("MinHash estimates Jaccard similarity of token shingles; LSH is a candidate generator. Exact Jaccard verification determines reviewed pairs. SimHash Hamming distance is a separate fingerprint measure and is not numerically equivalent to Jaccard.")
+
+    with t18:
+        st.subheader("Session 18 — Heavy hitters and approximation review")
+        freq_stream=[str(e.get("product_id")) for e in events if e.get("product_id") is not None]
+        if not freq_stream: freq_stream=["101"]*80+["102"]*45+["103"]*25+[str(i) for i in range(104,180)]
+        k_hh=st.slider("Summary capacity k",2,20,5,key="m3_s18_k")
+        hh=compare_heavy_hitters(freq_stream,k_hh)
+        a,b,c=st.columns(3); a.metric("Stream items",hh["stream_length"]); b.metric("Misra–Gries candidates",len(hh["misra_gries_candidates"])); c.metric("Space-Saving candidates",len(hh["space_saving_candidates"]))
+        st.markdown("**Exact top-k reference**"); st.dataframe(pd.DataFrame(hh["exact_top_k"]),use_container_width=True,hide_index=True)
+        left,right=st.columns(2)
+        with left: st.markdown("**Misra–Gries (verified counts)**"); st.dataframe(pd.DataFrame(hh["misra_gries_candidates"]),use_container_width=True,hide_index=True)
+        with right: st.markdown("**Space-Saving estimates and bounds**"); st.dataframe(pd.DataFrame(hh["space_saving_candidates"]),use_container_width=True,hide_index=True)
+        st.caption(f"Misra–Gries with k={k_hh} retains at most k−1 candidates; any item with frequency > N/k must be retained. Space-Saving maintains k counters with estimate intervals. Exact top-k is the reference ranking.")
 
     st.divider()
     st.subheader("Additional algorithm demonstrations")

@@ -1,6 +1,6 @@
 # Smart Marketplace Search and Real Time Analytics System
 
-A local academic prototype for the AEDS course, built with **Streamlit, SQLite and Python**. The project implements the first two milestones (Sessions 1–12) using a compact structure based on the supplied ZIP.
+A local academic prototype for the AEDS course, built with **Streamlit, SQLite and Python**. The project implements the first two milestones (Sessions 1–18) using a compact structure based on the supplied ZIP.
 
 ## Run on Windows PowerShell
 
@@ -33,7 +33,7 @@ python -m mypy modules
 7. Algorithm Lab
 8. History
 
-The existing eight-page Streamlit structure is retained. Algorithm Lab contains tabs for Sessions 1–12.
+The existing eight-page Streamlit structure is retained. Algorithm Lab contains tabs for Sessions 1–18.
 
 ## M1 — Sessions 1–6
 
@@ -79,6 +79,22 @@ modules/m2/session_09/          # suffix array and LCP
 modules/m2/session_10/          # suffix automaton
 modules/m2/session_11/          # HLD and dynamic forest reference
 modules/m2/session_12/          # Mo and square-root decomposition
-tests/                          # M1 and M2 regression tests
+tests/                          # M1, M2 and M3 regression tests
 docs/                           # session alignment and algorithm notes
 ```
+
+
+## Milestone 3 — Probabilistic Data Structures (Sessions 13–18)
+
+M3 adds six isolated algorithm modules under `modules/m3/` and six Algorithm Lab tabs:
+
+- **S13:** Bloom filter membership prefilter with measured false positives, no-false-negative check for valid inserts, scalable Bloom filter and counting Bloom deletion. Cuckoo filter is a labelled guided trace, not a production implementation. Bloom positives must be verified against SQLite.
+- **S14:** HyperLogLog cardinality estimate, small-range correction, merge compatibility, and empirical error comparison against exact visitor sets at several precisions.
+- **S15:** Count-Min Sketch for nonnegative query-frequency updates; epsilon/delta sizing, exact frequency-map comparison and one-sided overestimation.
+- **S16:** A compact centroid digest for p50/p95/p99 comparisons with exact interpolated quantiles. It reports empirical value error and centroid count; it does not claim a universal formal error bound or use real server timings.
+- **S17:** token shingles, MinHash signatures, LSH candidate generation, exact Jaccard verification and separate SimHash/Hamming candidates. Candidate generation is not an automatic duplicate decision.
+- **S18:** Misra–Gries and Space-Saving bounded-memory heavy-hitter summaries, compared with exact top-k counts and displayed error bounds.
+
+The events table receives a backward-compatible nullable `query_text` column. Existing M1/M2 databases are migrated at startup; new search actions save the entered query so S15 can analyze actual recorded search terms. Existing event rows remain valid with a null query text.
+
+Run all checks with `python -m pytest tests -v`. See `docs/M3_SESSION_ALIGNMENT.md` and `docs/M3_ALGORITHM_TRACES.md` for fixtures, acceptance evidence, assumptions and limitations.

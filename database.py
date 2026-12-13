@@ -44,12 +44,17 @@ def init_db():
             product_id INTEGER,
             event_type TEXT NOT NULL,
             anonymous_user_id TEXT NOT NULL,
-            occurred_at TEXT NOT NULL
+            occurred_at TEXT NOT NULL,
+            query_text TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_products_price ON products(price);
         CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
         CREATE INDEX IF NOT EXISTS idx_events_time ON events(occurred_at);
         """)
+        # Backward-compatible migration for M1/M2 databases created before M3.
+        event_columns = {row[1] for row in con.execute("PRAGMA table_info(events)")}
+        if "query_text" not in event_columns:
+            con.execute("ALTER TABLE events ADD COLUMN query_text TEXT")
         count = con.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         if count == 0:
             from seed_data import seed_database
@@ -89,11 +94,11 @@ def get_history(product_id=None):
             rows = con.execute("SELECT * FROM product_history ORDER BY history_id DESC LIMIT 200").fetchall()
         return [dict(r) for r in rows]
 
-def add_event(product_id, event_type, user_id):
+def add_event(product_id, event_type, user_id, query_text=None):
     from datetime import datetime
     with connect() as con:
-        con.execute("INSERT INTO events(product_id,event_type,anonymous_user_id,occurred_at) VALUES(?,?,?,?)",
-                    (product_id, event_type, user_id, datetime.now(UTC).isoformat()))
+        con.execute("INSERT INTO events(product_id,event_type,anonymous_user_id,occurred_at,query_text) VALUES(?,?,?,?,?)",
+                    (product_id, event_type, user_id, datetime.now(UTC).isoformat(), query_text))
 
 def get_events():
     with connect() as con:
